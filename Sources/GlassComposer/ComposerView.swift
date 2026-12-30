@@ -322,7 +322,7 @@ public struct ComposerView<MenuExtras: View, Accessory: View>: View {
         Button(action: send) {
             Image(systemName: "arrow.up")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(iconTint ?? Color.primary)
+                .foregroundStyle(canSend ? (iconTint ?? Color.accentColor) : (iconTint ?? Color.primary))
                 .frame(width: controlHeight, height: controlHeight)
                 .contentShape(Circle())
         }
