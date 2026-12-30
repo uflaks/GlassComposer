@@ -32,6 +32,12 @@ public final class SpeechInputController {
     /// Permissions, model download or audio setup are in progress.
     public var isPreparing: Bool { phase == .preparing }
 
+    /// Normalized live microphone input level in `0...1` while recording, or `0` when idle.
+    public private(set) var audioLevel: Float = 0
+
+    /// Timestamp when live recording began, or `nil` when not actively recording.
+    public private(set) var recordingStartedAt: Date?
+
     /// The language to transcribe. Read when dictation starts, so a host
     /// with a language picker can change it between recordings.
     public var locale: Locale
@@ -106,15 +112,35 @@ public final class SpeechInputController {
         Task { await startRecording(existingText: existingText, onTranscript: onTranscript) }
     }
 
-    /// Stops dictation if it is preparing or recording. Safe to call on
-    /// send, on disappear, or when the scene goes to the background.
+    /// Stops dictation if it is preparing or recording, flushing any buffered
+    /// speech into the final transcript before returning to idle.
     public func stop() {
         guard phase != .idle else { return }
-        Task { await stopRecording() }
+        Task { await stopRecording(finalizeResults: true) }
+    }
+
+    /// Stops dictation immediately without delivering any further transcript
+    /// updates. Call on send, on disappear, or when the app backgrounds so
+    /// trailing speech cannot overwrite a cleared or sent draft.
+    public func stopImmediately() {
+        guard phase != .idle else { return }
+        onTranscript = nil
+        tearDownCaptureSynchronously()
+    }
+
+    /// Cancels dictation immediately and restores the pre-recording draft via
+    /// `onTranscript` before tearing down audio capture.
+    public func cancel() {
+        guard phase != .idle else { return }
+        let restoreHandler = onTranscript
+        let originalPrefix = draftPrefix
+        onTranscript = nil
+        tearDownCaptureSynchronously()
+        restoreHandler?(originalPrefix)
     }
 
     private func startRecording(existingText: String, onTranscript: @escaping (String) -> Void) async {
-        await stopRecording()
+        await stopRecording(finalizeResults: false)
 
         // stopRecording bumps the generation, so a stop (or another start) that
         // interleaves with any await below makes checkStillCurrent throw and this
@@ -214,10 +240,12 @@ public final class SpeechInputController {
         try checkStillCurrent(generation)
 
         try activateAudioSession()
-        try installMicrophoneTap(targetFormat: analyzerFormat, builder: builder)
+        try installMicrophoneTap(targetFormat: analyzerFormat, builder: builder, generation: generation)
         audioEngine.prepare()
         try audioEngine.start()
         observeSystemAudioChanges()
+        audioLevel = 0
+        recordingStartedAt = Date()
         phase = .recording
     }
 
@@ -341,7 +369,8 @@ public final class SpeechInputController {
 
     private func installMicrophoneTap(
         targetFormat: AVAudioFormat,
-        builder: AsyncStream<AnalyzerInput>.Continuation
+        builder: AsyncStream<AnalyzerInput>.Continuation,
+        generation: Int
     ) throws {
         let input = audioEngine.inputNode
         let micFormat = input.outputFormat(forBus: 0)
@@ -350,14 +379,19 @@ public final class SpeechInputController {
         }
 
         let converter = SpeechAudioBufferConverter()
-        input.installTap(onBus: 0, bufferSize: 4096, format: micFormat) { @Sendable buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 2048, format: micFormat) { @Sendable [weak self] buffer, _ in
+            let level = SpeechAudioMeter.normalizedLevel(from: buffer)
+            Task { @MainActor [weak self] in
+                guard let self, self.startGeneration == generation, self.phase == .recording else { return }
+                self.audioLevel = level
+            }
             guard let converted = try? converter.convert(buffer, to: targetFormat) else { return }
             builder.yield(AnalyzerInput(buffer: converted))
         }
         tapInstalled = true
     }
 
-    private func stopRecording() async {
+    private func tearDownCaptureSynchronously() {
         startGeneration += 1
         stopObservingSystemAudioChanges()
 
@@ -371,8 +405,37 @@ public final class SpeechInputController {
 
         inputBuilder?.finish()
         inputBuilder = nil
+        resultsTask?.cancel()
+        resultsTask = nil
+        analyzer = nil
+        audioLevel = 0
+        recordingStartedAt = nil
+        phase = .idle
+        deactivateAudioSession()
+    }
 
-        try? await analyzer?.finalizeAndFinishThroughEndOfInput()
+    private func stopRecording(finalizeResults: Bool = true) async {
+        startGeneration += 1
+        stopObservingSystemAudioChanges()
+
+        if audioEngine.isRunning {
+            audioEngine.stop()
+        }
+        if tapInstalled {
+            audioEngine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
+
+        inputBuilder?.finish()
+        inputBuilder = nil
+        audioLevel = 0
+        recordingStartedAt = nil
+
+        if finalizeResults {
+            try? await analyzer?.finalizeAndFinishThroughEndOfInput()
+        } else {
+            resultsTask?.cancel()
+        }
         analyzer = nil
 
         resultsTask?.cancel()
@@ -492,5 +555,37 @@ private final class SpeechAudioBufferConverter: @unchecked Sendable {
         }
         guard status != .error else { throw Failure.conversionFailed }
         return output
+    }
+}
+
+/// Computes a perceptual `0...1` amplitude level from a PCM mic buffer for live
+/// waveform meters. Runs on the audio tap thread with zero allocations.
+enum SpeechAudioMeter {
+    static func normalizedLevel(from buffer: AVAudioPCMBuffer) -> Float {
+        let frameCount = Int(buffer.frameLength)
+        guard frameCount > 0 else { return 0 }
+
+        var sumSquares: Float = 0
+        if let floats = buffer.floatChannelData?[0] {
+            for index in 0..<frameCount {
+                let sample = floats[index]
+                sumSquares += sample * sample
+            }
+        } else if let int16 = buffer.int16ChannelData?[0] {
+            let scale: Float = 1.0 / Float(Int16.max)
+            for index in 0..<frameCount {
+                let sample = Float(int16[index]) * scale
+                sumSquares += sample * sample
+            }
+        } else {
+            return 0
+        }
+
+        let rms = sqrtf(sumSquares / Float(frameCount))
+        guard rms > 0.000_01 else { return 0 }
+        let decibels = 20 * log10f(rms)
+        // Map typical spoken mic range (-50 dB silence floor ... -6 dB loud) into 0...1.
+        let normalized = (decibels + 50) / 44
+        return min(max(normalized, 0), 1)
     }
 }

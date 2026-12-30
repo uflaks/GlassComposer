@@ -43,7 +43,11 @@ public struct SpeechAudioSessionPolicy: Sendable, Equatable {
         case .playAndRecord:
             // Qualified on purpose: an unqualified `.playAndRecord` resolves
             // to this enum and recurses.
-            return managed(category: AVAudioSession.Category.playAndRecord)
+            return managed(
+                category: AVAudioSession.Category.playAndRecord,
+                mode: .measurement,
+                options: [.duckOthers, .allowBluetoothHFP]
+            )
         }
         #else
         return managed
@@ -55,16 +59,29 @@ public struct SpeechAudioSessionPolicy: Sendable, Equatable {
     public static func managed(
         category: AVAudioSession.Category,
         mode: AVAudioSession.Mode = .measurement,
-        options: AVAudioSession.CategoryOptions = .duckOthers
+        options: AVAudioSession.CategoryOptions? = nil
     ) -> SpeechAudioSessionPolicy {
-        SpeechAudioSessionPolicy(managesSession: true, category: category, mode: mode, options: options)
+        let resolvedOptions = options ?? defaultOptions(for: category)
+        return SpeechAudioSessionPolicy(managesSession: true, category: category, mode: mode, options: resolvedOptions)
+    }
+
+    private static func defaultOptions(for category: AVAudioSession.Category) -> AVAudioSession.CategoryOptions {
+        switch category {
+        case .record:
+            // `.duckOthers` is invalid on `.record`; `.allowBluetoothHFP` enables AirPods/headset mics.
+            return [.allowBluetoothHFP]
+        case .playAndRecord:
+            return [.duckOthers, .allowBluetoothHFP]
+        default:
+            return [.duckOthers]
+        }
     }
 
     init(
         managesSession: Bool,
         category: AVAudioSession.Category = .record,
         mode: AVAudioSession.Mode = .measurement,
-        options: AVAudioSession.CategoryOptions = .duckOthers
+        options: AVAudioSession.CategoryOptions = [.allowBluetoothHFP]
     ) {
         self.managesSession = managesSession
         self.category = category

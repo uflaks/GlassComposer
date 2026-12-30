@@ -1,3 +1,4 @@
+import AVFoundation
 import Testing
 @testable import GlassComposer
 
@@ -53,5 +54,26 @@ struct LocalizationTests {
     func catalogResolves() {
         #expect(localized("Send") == "Send")
         #expect(SpeechInputFailure.microphoneDenied.errorDescription == "Microphone permission is required.")
+    }
+}
+
+@Suite("Speech audio meter")
+struct SpeechAudioMeterTests {
+    @Test("Silence produces zero level and loud sine produces near-one level")
+    func meterLevels() throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+        let silent = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512))
+        silent.frameLength = 512
+        #expect(SpeechAudioMeter.normalizedLevel(from: silent) == 0)
+
+        let loud = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512))
+        loud.frameLength = 512
+        if let samples = loud.floatChannelData?[0] {
+            for i in 0..<512 {
+                samples[i] = 0.6 * sinf(Float(i) * 0.2)
+            }
+        }
+        let loudLevel = SpeechAudioMeter.normalizedLevel(from: loud)
+        #expect(loudLevel > 0.7 && loudLevel <= 1.0)
     }
 }

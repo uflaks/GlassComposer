@@ -294,7 +294,7 @@ public struct ComposerView<MenuExtras: View, Accessory: View>: View {
                     } else {
                         Image(systemName: isRecording ? "mic.fill" : "mic")
                             .font(.body.weight(.medium))
-                            .foregroundStyle(isRecording ? Color.red : (iconTint ?? Color.primary))
+                            .foregroundStyle(isRecording ? Color.accentColor : (iconTint ?? Color.primary))
                     }
                 }
                 .buttonStyle(.plain)
