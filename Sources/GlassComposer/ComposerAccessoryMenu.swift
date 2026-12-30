@@ -15,6 +15,8 @@ public struct ComposerAccessoryMenu<Content: View>: View {
     let accessibilityLabel: String
     @ViewBuilder let content: () -> Content
 
+    @Environment(\.composerIconTint) private var iconTint
+
     /// - Parameters:
     ///   - systemImage: The SF Symbol shown on the button.
     ///   - accessibilityLabel: What the button is, for VoiceOver.
@@ -41,6 +43,7 @@ public struct ComposerAccessoryMenu<Content: View>: View {
         } label: {
             Image(systemName: systemImage)
                 .font(.body.weight(.semibold))
+                .foregroundStyle(iconTint ?? Color.primary)
                 .frame(width: ComposerMetrics.controlHeight, height: ComposerMetrics.controlHeight)
                 .contentShape(Circle())
         }

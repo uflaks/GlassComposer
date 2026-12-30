@@ -35,6 +35,7 @@ public struct ComposerView<MenuExtras: View, Accessory: View>: View {
     @ViewBuilder var menuExtras: () -> MenuExtras
     @ViewBuilder var accessory: () -> Accessory
 
+    @Environment(\.composerIconTint) private var iconTint
     @State private var isPlusMenuExpanded = false
     @State private var sendPulse = 0
 
@@ -217,6 +218,7 @@ public struct ComposerView<MenuExtras: View, Accessory: View>: View {
         } label: {
             Image(systemName: "plus")
                 .font(.body.weight(.semibold))
+                .foregroundStyle(iconTint ?? Color.primary)
                 .rotationEffect(.degrees(isPlusMenuExpanded ? 45 : 0))
                 .frame(width: controlHeight, height: controlHeight)
                 .contentShape(Circle())
@@ -252,7 +254,11 @@ public struct ComposerView<MenuExtras: View, Accessory: View>: View {
                 Button(action: leadingToggle.action) {
                     Image(systemName: leadingToggle.systemImage)
                         .font(.body.weight(.medium))
-                        .foregroundStyle(leadingToggle.isOn ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(
+                            leadingToggle.isOn
+                                ? (iconTint ?? Color.accentColor)
+                                : (iconTint?.opacity(0.6) ?? Color.secondary)
+                        )
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(leadingToggle.accessibilityLabel)
@@ -273,7 +279,7 @@ public struct ComposerView<MenuExtras: View, Accessory: View>: View {
                     } else {
                         Image(systemName: isRecording ? "mic.fill" : "mic")
                             .font(.body.weight(.medium))
-                            .foregroundStyle(isRecording ? .red : .primary)
+                            .foregroundStyle(isRecording ? Color.red : (iconTint ?? Color.primary))
                     }
                 }
                 .buttonStyle(.plain)
@@ -301,6 +307,7 @@ public struct ComposerView<MenuExtras: View, Accessory: View>: View {
         Button(action: send) {
             Image(systemName: "arrow.up")
                 .font(.body.weight(.semibold))
+                .foregroundStyle(iconTint ?? Color.primary)
                 .frame(width: controlHeight, height: controlHeight)
                 .contentShape(Circle())
         }
@@ -319,6 +326,7 @@ public struct ComposerView<MenuExtras: View, Accessory: View>: View {
         } label: {
             Image(systemName: "stop.fill")
                 .font(.body.weight(.semibold))
+                .foregroundStyle(iconTint ?? Color.primary)
                 .frame(width: controlHeight, height: controlHeight)
                 .contentShape(Circle())
         }
