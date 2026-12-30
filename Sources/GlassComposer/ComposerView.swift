@@ -37,6 +37,7 @@ public struct ComposerView<MenuExtras: View, Accessory: View>: View {
 
     @Environment(\.composerIconTint) private var iconTint
     @State private var isPlusMenuExpanded = false
+    @State private var plusMenuContentHeight: CGFloat = 0
     @State private var sendPulse = 0
 
     private let controlHeight = ComposerMetrics.controlHeight
@@ -231,19 +232,33 @@ public struct ComposerView<MenuExtras: View, Accessory: View>: View {
     }
 
     private var plusMenuPanel: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if showsAttachments {
-                PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                    ComposerPlusMenuRowLabel(systemImage: "photo", title: localized("Photos"))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(localized("Photos"))
-            }
+        let maxHeight: CGFloat = isFocused ? 210 : 320
+        let panelHeight: CGFloat? = plusMenuContentHeight > 0 ? min(plusMenuContentHeight, maxHeight) : nil
 
-            menuExtras()
+        return ScrollView(.vertical, showsIndicators: plusMenuContentHeight > maxHeight) {
+            VStack(alignment: .leading, spacing: 0) {
+                if showsAttachments {
+                    PhotosPicker(selection: $selectedPhoto, matching: .images) {
+                        ComposerPlusMenuRowLabel(systemImage: "photo", title: localized("Photos"))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(localized("Photos"))
+                }
+
+                menuExtras()
+            }
+            .padding(.vertical, 6)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { newHeight in
+                if newHeight > 0 {
+                    plusMenuContentHeight = newHeight
+                }
+            }
         }
+        .scrollBounceBehavior(.basedOnSize)
         .frame(minWidth: 220, alignment: .leading)
-        .padding(.vertical, 6)
+        .frame(height: panelHeight)
         .glassEffect(.regular, in: .rect(cornerRadius: menuCornerRadius, style: .continuous))
         .environment(\.dismissComposerPlusMenu, dismissPlusMenu)
     }
